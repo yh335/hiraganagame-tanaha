@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Hiragana Mastery Game</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700&family=Noto+Sans+JP:wght@500;700&display=swap');
+        
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            overflow: hidden;
+            background: #f0f4f8;
+            touch-action: manipulation;
+        }
+
+        .japanese-font {
+            font-family: 'Noto Sans JP', sans-serif;
+        }
+
+        .game-canvas {
+            height: 280px; 
+            position: relative;
+            background: linear-gradient(to bottom, #1e293b, #334155);
+            border-radius: 1rem;
+            overflow: hidden;
+        }
+
+        .falling-item {
+            position: absolute;
+            transition: top 0.1s linear;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            white-space: nowrap;
+        }
+
+        .character-btn {
+            transition: all 0.1s;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .character-btn:active {
+            transform: scale(0.9);
+            background-color: #dbeafe;
+        }
+
+        @keyframes explode {
+            0% { transform: scale(1); opacity: 1; }
+            100% { transform: scale(2); opacity: 0; }
+        }
+
+        .hit-effect {
+            animation: explode 0.3s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="bg-slate-100 flex flex-col items-center min-h-screen p-2">
+
+<div class="w-full max-w-md bg-white rounded-2xl shadow-xl p-4 flex flex-col h-screen max-h-[95vh]">
+    <!-- 헤더 섹션 -->
+    <div class="flex justify-between items-center mb-2">
+        <div>
+            <h1 class="text-lg font-bold text-slate-800 leading-tight">た·な·は행 마스터</h1>
+            <p class="text-[10px] text-slate-500" id="difficulty-label">난이도를 선택하세요</p>
+        </div>
+        <div class="text-right">
+            <div class="text-lg font-bold text-blue-600" id="score">0</div>
+            <div class="text-xs text-red-500 font-bold" id="life">❤️❤️❤️</div>
+        </div>
+    </div>
+
+    <!-- 게임 화면 -->
+    <div id="game-area" class="game-canvas shadow-inner mb-4 flex-shrink-0">
+        <!-- 메인/난이도 선택 화면 -->
+        <div id="start-screen" class="absolute inset-0 flex flex-col items-center justify-center bg-slate-900/90 z-20 text-white p-4 text-center">
+            <h2 class="text-2xl font-bold mb-4">스테이지 선택</h2>
+            <div class="grid grid-cols-1 gap-3 w-full max-w-[200px]">
+                <button onclick="startGame('easy')" class="py-3 bg-green-500 hover:bg-green-600 rounded-xl font-bold shadow-lg transition-transform active:scale-95">하 (느림)</button>
+                <button onclick="startGame('normal')" class="py-3 bg-yellow-500 hover:bg-yellow-600 rounded-xl font-bold shadow-lg transition-transform active:scale-95">중 (보통)</button>
+                <button onclick="startGame('hard')" class="py-3 bg-red-500 hover:bg-red-600 rounded-xl font-bold shadow-lg transition-transform active:scale-95">상 (조금 빠름)</button>
+            </div>
+            <p class="text-[10px] mt-6 text-slate-400">발음이 내려오면 하단 자판을 누르세요!</p>
+        </div>
+    </div>
+
+    <!-- 컨트롤러 (자판) -->
+    <div class="grid grid-cols-5 gap-1.5 overflow-y-auto pb-2" id="controls">
+        <!-- JS가 버튼을 생성합니다 -->
+    </div>
+    
+    <!-- 도움말 가이드 -->
+    <div class="mt-auto pt-2 border-t border-slate-100 flex justify-between text-[10px] text-slate-400 font-medium">
+        <span>た행: ta,chi,tsu,te,to</span>
+        <span>な행: n-</span>
+        <span>は행: h-</span>
+    </div>
+</div>
+
+<script>
+    // 타(た), 나(な), 하(は) 행 데이터로 변경
+    const hiraganaData = [
+        { char: 'た', romaji: 'ta' }, { char: 'ち', romaji: 'chi' }, { char: 'つ', romaji: 'tsu' }, { char: 'て', romaji: 'te' }, { char: 'と', romaji: 'to' },
+        { char: 'な', romaji: 'na' }, { char: 'に', romaji: 'ni' }, { char: 'ぬ', romaji: 'nu' }, { char: 'ね', romaji: 'ne' }, { char: 'の', romaji: 'no' },
+        { char: 'は', romaji: 'ha' }, { char: 'ひ', romaji: 'hi' }, { char: 'ふ', romaji: 'fu' }, { char: 'へ', romaji: 'he' }, { char: 'ほ', romaji: 'ho' }
+    ];
+
+    const difficultySettings = {
+        easy: { speed: 0.45, spawnRate: 4500, label: "난이도: 하" },
+        normal: { speed: 1.0, spawnRate: 2500, label: "난이도: 중" },
+        hard: { speed: 1.2, spawnRate: 1800, label: "난이도: 상" }
+    };
+
+    let score = 0;
+    let lives = 3;
+    let gameInterval;
+    let fallingObjects = [];
+    let isGameRunning = false;
+    let currentDifficulty = 'easy';
+
+    const gameArea = document.getElementById('game-area');
+    const scoreDisplay = document.getElementById('score');
+    const lifeDisplay = document.getElementById('life');
+    const controls = document.getElementById('controls');
+    const difficultyLabel = document.getElementById('difficulty-label');
+
+    function initButtons() {
+        controls.innerHTML = '';
+        hiraganaData.forEach(item => {
+            const btn = document.createElement('button');
+            btn.className = 'character-btn japanese-font bg-white border border-slate-200 py-3 rounded-lg text-xl font-bold text-slate-700 shadow-sm flex items-center justify-center';
+            btn.innerText = item.char;
+            btn.onclick = (e) => {
+                e.preventDefault();
+                checkAnswer(item.romaji);
+            };
+            controls.appendChild(btn);
+        });
+    }
+
+    function startGame(diff) {
+        currentDifficulty = diff;
+        score = 0;
+        lives = 3;
+        isGameRunning = true;
+        
+        difficultyLabel.innerText = difficultySettings[diff].label;
+        updateUI();
+        document.getElementById('start-screen').classList.add('hidden');
+        initButtons();
+        
+        if (gameInterval) clearInterval(gameInterval);
+        gameInterval = setInterval(spawnObject, difficultySettings[diff].spawnRate);
+        requestAnimationFrame(updateGame);
+    }
+
+    function spawnObject() {
+        if (!isGameRunning) return;
+        
+        const randomTarget = hiraganaData[Math.floor(Math.random() * hiraganaData.length)];
+        const element = document.createElement('div');
+        element.className = 'falling-item bg-yellow-400 text-slate-900 font-black px-6 py-3 rounded-full shadow-lg text-2xl border-2 border-white';
+        element.style.left = Math.max(10, Math.random() * (gameArea.clientWidth - 80)) + 'px';
+        element.style.top = '-60px';
+        element.innerText = randomTarget.romaji;
+        
+        const obj = {
+            el: element,
+            romaji: randomTarget.romaji,
+            y: -60,
+            speed: difficultySettings[currentDifficulty].speed + (score / 3000) 
+        };
+        
+        gameArea.appendChild(element);
+        fallingObjects.push(obj);
+    }
+
+    function updateGame() {
+        if (!isGameRunning) return;
+
+        for (let i = fallingObjects.length - 1; i >= 0; i--) {
+            const obj = fallingObjects[i];
+            obj.y += obj.speed;
+            obj.el.style.top = obj.y + 'px';
+
+            if (obj.y > gameArea.clientHeight) {
+                if (obj.el.parentNode) gameArea.removeChild(obj.el);
+                fallingObjects.splice(i, 1);
+                decreaseLife();
+            }
+        }
+        requestAnimationFrame(updateGame);
+    }
+
+    function checkAnswer(selectedRomaji) {
+        if (!isGameRunning) return;
+
+        const sortedObjects = [...fallingObjects].sort((a, b) => b.y - a.y);
+        const target = sortedObjects.find(obj => obj.romaji === selectedRomaji);
+        
+        if (target) {
+            target.el.classList.add('hit-effect');
+            const originalEl = target.el;
+            setTimeout(() => {
+                if (originalEl.parentNode) gameArea.removeChild(originalEl);
+            }, 250);
+            
+            fallingObjects = fallingObjects.filter(obj => obj !== target);
+            score += 10;
+            updateUI();
+        } else {
+            gameArea.classList.add('ring-4', 'ring-red-500/50');
+            setTimeout(() => gameArea.classList.remove('ring-4', 'ring-red-500/50'), 200);
+            decreaseLife();
+        }
+    }
+
+    function decreaseLife() {
+        lives--;
+        updateUI();
+        if (lives <= 0) gameOver();
+    }
+
+    function updateUI() {
+        scoreDisplay.innerText = score;
+        lifeDisplay.innerText = '❤️'.repeat(lives);
+    }
+
+    function gameOver() {
+        isGameRunning = false;
+        clearInterval(gameInterval);
+        
+        fallingObjects.forEach(obj => {
+            if(obj.el.parentNode) gameArea.removeChild(obj.el);
+        });
+        fallingObjects = [];
+
+        const startScreen = document.getElementById('start-screen');
+        startScreen.innerHTML = `
+            <h2 class="text-3xl font-bold mb-2 text-red-500">GAME OVER</h2>
+            <p class="text-lg text-white mb-6">최종 점수: ${score}점</p>
+            <div class="grid grid-cols-1 gap-3 w-full max-w-[200px]">
+                <button onclick="location.reload()" class="px-8 py-3 bg-blue-500 rounded-full font-bold shadow-lg">다시 하기</button>
+            </div>
+        `;
+        startScreen.classList.remove('hidden');
+    }
+
+    initButtons();
+</script>
+</body>
+</html>
